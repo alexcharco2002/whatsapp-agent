@@ -1,0 +1,169 @@
+{
+  "name": "SUB - Consultar Agenda (Postgres + Google Calendar)",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "fecha_desde",
+              "type": "string"
+            },
+            {
+              "name": "fecha_hasta",
+              "type": "string"
+            },
+            {
+              "name": "sede_codigo",
+              "type": "string"
+            },
+            {
+              "name": "franja",
+              "type": "string"
+            },
+            {
+              "name": "duracion_min",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "b1000001-0000-4000-8000-000000000001",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -460,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT fn_consultar_disponibilidad($1, $2, $3, $4, $5) AS resultado;",
+        "options": {
+          "queryReplacement": "={{ [$json.fecha_desde || '', $json.fecha_hasta || '', $json.sede_codigo || '', $json.franja || 'todas', String($json.duracion_min || '30')] }}"
+        }
+      },
+      "id": "b1000001-0000-4000-8000-000000000002",
+      "name": "Obtener slots y calendarios (Postgres)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        -220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $input.first().json.resultado || {};\nconst cals = Array.isArray(res.sedes_calendarios) ? res.sedes_calendarios : [];\nconst validos = cals.filter(\n  (c) => typeof c.google_calendar_id === 'string' && c.google_calendar_id.includes('@')\n);\n\nif (validos.length === 0) {\n  return [{\n    json: {\n      skip_gcal: true,\n      sede_codigo: '',\n      google_calendar_id: '',\n      time_min: res.fecha_desde ? `${res.fecha_desde}T00:00:00-05:00` : '',\n      time_max: res.fecha_hasta ? `${res.fecha_hasta}T23:59:59-05:00` : ''\n    }\n  }];\n}\n\nreturn validos.map((c) => ({\n  json: {\n    skip_gcal: false,\n    sede_codigo: c.sede_codigo,\n    sede_nombre: c.sede_nombre,\n    google_calendar_id: c.google_calendar_id,\n    time_min: c.time_min,\n    time_max: c.time_max\n  }\n}));"
+      },
+      "id": "b1000001-0000-4000-8000-000000000003",
+      "name": "Preparar consultas Google Calendar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        20,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "event",
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "={{ $json.google_calendar_id }}",
+          "mode": "id"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $json.time_min }}",
+        "timeMax": "={{ $json.time_max }}",
+        "options": {
+          "singleEvents": true,
+          "timeZone": "America/Guayaquil"
+        }
+      },
+      "id": "b1000001-0000-4000-8000-000000000004",
+      "name": "Leer eventos Google Calendar",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        260,
+        0
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const base = $('Obtener slots y calendarios (Postgres)').first().json.resultado || {};\nconst items = $input.all();\nconst eventos = [];\n\nfor (const item of items) {\n  const ev = item.json || {};\n  if (!ev.id || ev.status === 'cancelled' || !ev.start || !ev.end) continue;\n\n  const startStr = ev.start.dateTime || (ev.start.date ? `${ev.start.date}T00:00:00-05:00` : null);\n  const endStr = ev.end.dateTime || (ev.end.date ? `${ev.end.date}T00:00:00-05:00` : null);\n  if (!startStr || !endStr) continue;\n\n  const startMs = Date.parse(startStr);\n  const endMs = Date.parse(endStr);\n  if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs > startMs) {\n    eventos.push({ startMs, endMs, summary: ev.summary || '' });\n  }\n}\n\nconst slots = Array.isArray(base.slots) ? base.slots : [];\nconst libres = slots.filter((slot) => {\n  const sMs = Date.parse(slot.inicio_iso);\n  const eMs = Date.parse(slot.fin_iso);\n  if (Number.isNaN(sMs) || Number.isNaN(eMs)) return false;\n  return !eventos.some((ev) => ev.startMs < eMs && ev.endMs > sMs);\n});\n\nreturn [{\n  json: {\n    resultado: {\n      ok: true,\n      fuente: 'postgres+google_calendar',\n      zona_horaria: base.zona_horaria || 'America/Guayaquil',\n      fecha_desde: base.fecha_desde,\n      fecha_hasta: base.fecha_hasta,\n      duracion_min: base.duracion_min,\n      franja: base.franja,\n      eventos_gcal_detectados: eventos.length,\n      total_slots_encontrados: libres.length,\n      slots: libres.slice(0, 24)\n    }\n  }\n}];"
+      },
+      "id": "b1000001-0000-4000-8000-000000000005",
+      "name": "Cruzar disponibilidad real",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Obtener slots y calendarios (Postgres)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener slots y calendarios (Postgres)": {
+      "main": [
+        [
+          {
+            "node": "Preparar consultas Google Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar consultas Google Calendar": {
+      "main": [
+        [
+          {
+            "node": "Leer eventos Google Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer eventos Google Calendar": {
+      "main": [
+        [
+          {
+            "node": "Cruzar disponibilidad real",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Guayaquil"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

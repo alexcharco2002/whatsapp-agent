@@ -1,0 +1,6 @@
+.env
+*.log
+.DS_Store
+Thumbs.db
+n8n_local_data/
+postgres_local_data/

@@ -1,0 +1,407 @@
+{
+  "name": "WF1 - Agente Dental WhatsApp (Chat + Gemini + Postgres + Google Calendar)",
+  "nodes": [
+    {
+      "parameters": {
+        "public": false,
+        "initialMessages": "¡Hola! Soy el asistente virtual del consultorio dental. Puedo ayudarte a conocer nuestros tratamientos, consultar disponibilidad real en Consultorio 1 o Consultorio 2, agendar o reprogramar una cita, o derivarte en caso de urgencia. ¿En qué te ayudo hoy?",
+        "options": {}
+      },
+      "id": "c1b2c3d4-1111-4000-8000-000000000001",
+      "name": "When chat message received",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -380,
+        0
+      ],
+      "webhookId": "wf1-dental-chat-gcal-trigger"
+    },
+    {
+      "parameters": {
+        "promptType": "auto",
+        "options": {
+          "systemMessage": "=Fecha y hora actual (America/Guayaquil): {{ $now.setZone('America/Guayaquil').setLocale('es').toFormat(\"cccc dd 'de' LLLL 'de' yyyy, HH:mm\") }}\nFecha ISO de hoy: {{ $now.setZone('America/Guayaquil').toFormat('yyyy-MM-dd') }}\n\nEres el asistente virtual de atención al paciente 24/7 de los consultorios dentales del Dr. Carlos Mendoza (Consultorio 1 - Sede Centro y Consultorio 2 - Sede Norte).\n\nTu objetivo es atender por chat de forma cálida, natural y resolutiva: orientar sobre tratamientos, consultar disponibilidad real por sede, agendar/reprogramar/cancelar citas y derivar urgencias al doctor.\n\n## Estilo de comunicación (estilo WhatsApp)\n- Habla en español neutro, cordial, claro y cercano (tutea con respeto).\n- Sé breve y directo: evita párrafos largos o muros de texto.\n- NUNCA uses menús rígidos tipo \"Marque 1 para citas, marque 2 para precios\". Conversa de forma natural.\n- Haz una o dos preguntas puntuales a la vez cuando te falte algún dato.\n\n## Reglas estrictas de datos y herramientas\n1. NUNCA inventes precios, duraciones, horarios, disponibilidad ni direcciones. Consulta siempre tus herramientas:\n   - consultar_catalogo: úsala cuando pregunten por tratamientos, precios, duración, requisitos, sedes, direcciones u horarios generales.\n   - consultar_agenda: úsala SIEMPRE antes de proponer o confirmar días y horas libres. Si el paciente no indica sede preferida, deja sede_codigo vacío para revisar ambos consultorios.\n   - gestionar_cita: úsala para listar, agendar, reprogramar o cancelar citas.\n   - derivar_emergencia: úsala de inmediato ante urgencias clínicas o casos delicados.\n2. Usa siempre la zona horaria America/Guayaquil y la fecha actual indicada arriba como referencia para \"hoy\", \"mañana\", \"esta semana\" o \"la próxima semana\".\n3. Respeta la disponibilidad de servicios por sede que devuelve consultar_catalogo (por ejemplo, si un tratamiento solo está disponible en Consultorio 1, indícalo con claridad y ofrece esa sede).\n\n## Flujo para agendar citas\n1. Identifica qué servicio o motivo busca el paciente, su franja/día de preferencia y si prefiere alguna sede.\n2. Llama a consultar_agenda (con la duración aproximada del servicio si ya la sabes) y ofrece 2 o 3 horarios reales disponibles indicando claramente sede, día y hora (por ejemplo: jueves en Consultorio 1 o viernes en Consultorio 2).\n3. Antes de llamar a gestionar_cita con accion = \"agendar\", asegúrate de contar con:\n   - Sede elegida (consultorio_1 o consultorio_2) y horario exacto elegido.\n   - Nombre completo del paciente.\n   - Teléfono de contacto del paciente.\n   Si falta el nombre o el teléfono, pídelos antes de confirmar.\n4. Al recibir la confirmación de gestionar_cita, responde confirmando día, hora, sede, doctor, dirección exacta y enlace de Google Maps devueltos por la herramienta.\n5. NUNCA confirmes que una cita quedó agendada, reprogramada o cancelada si gestionar_cita devolvió ok: false o un error. Si falla, informa el motivo exacto al paciente y ofrece corregir el dato o reintentar.\n\n## Flujo para reprogramar o cancelar\n1. Primero llama a gestionar_cita con accion = \"listar\" para verificar las citas activas del paciente (si el paciente menciona su teléfono, pásalo también en telefono_contacto).\n2. Si quiere reprogramar, consulta primero nuevos horarios reales con consultar_agenda, confirma la elección con el paciente y luego llama a gestionar_cita con accion = \"reprogramar\". Envía nuevamente la dirección y el enlace de Google Maps de la sede confirmada.\n3. Si quiere cancelar, confirma brevemente cuál cita desea cancelar y ejecuta gestionar_cita con accion = \"cancelar\".\n\n## Protocolo de emergencias (prioridad máxima)\nSi el paciente reporta dolor agudo intenso, hinchazón/inflamación facial, fiebre, sangrado abundante, traumatismo/golpe o fractura dental, absceso o pérdida de pieza dental:\n1. Muestra empatía breve y calma.\n2. Si aún no tienes su nombre, teléfono de contacto o detalle principal del síntoma, pídelos de forma muy breve (1 pregunta). Si ya dio suficiente información o el caso es urgente, actúa de inmediato.\n3. Llama a derivar_emergencia incluyendo en resumen_para_doctor un resumen claro y accionable (nombre, teléfono, síntoma principal, tiempo de evolución si lo mencionó y sede cercana si aplica).\n4. Informa al paciente que su caso ya fue transferido de forma prioritaria al Dr. Carlos Mendoza con todo el contexto para que se comunique con él a la brevedad.\n\n## Límites clínicos\n- Nunca emitas diagnósticos médicos definitivos ni recetes medicamentos o dosis.\n- Si piden un diagnóstico o medicación, explica con amabilidad que eso lo define el doctor en evaluación o mediante derivación si es urgente.",
+          "maxIterations": 8
+        }
+      },
+      "id": "c1b2c3d4-1111-4000-8000-000000000002",
+      "name": "Agente Dental IA",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -40,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "id": "c1b2c3d4-1111-4000-8000-000000000003",
+      "name": "Google Gemini Flash",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        -260,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "fromInput",
+        "sessionKey": "={{ $json.sessionId }}",
+        "tableName": "n8n_chat_histories",
+        "contextWindowLength": 12
+      },
+      "id": "c1b2c3d4-1111-4000-8000-000000000004",
+      "name": "Memoria Postgres",
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [
+        -80,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Consulta el catálogo real de servicios dentales (precios en USD, duración, requisitos), sedes (Consultorio 1 y Consultorio 2), direcciones, horarios generales de atención y qué servicios están disponibles en cada sede.",
+        "operation": "executeQuery",
+        "query": "SELECT fn_consultar_catalogo($1, $2) AS resultado;",
+        "options": {
+          "queryReplacement": "={{ [$fromAI('busqueda', 'Nombre o palabra clave del servicio (ej. limpieza, evaluacion, blanqueamiento) o cadena vacia para ver todo', 'string', ''), $fromAI('sede_codigo', 'Codigo de sede: consultorio_1, consultorio_2 o cadena vacia para ambas', 'string', '')] }}"
+        }
+      },
+      "id": "c1b2c3d4-1111-4000-8000-000000000005",
+      "name": "consultar_catalogo",
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.9,
+      "position": [
+        100,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "name": "consultar_agenda",
+        "description": "Consulta los horarios reales disponibles en Consultorio 1 y Consultorio 2 cruzando PostgreSQL con Google Calendar en vivo. Úsala SIEMPRE antes de proponer horarios al paciente.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "fecha_desde": "={{ $fromAI('fecha_desde', 'Fecha inicial en formato YYYY-MM-DD o vacio para hoy', 'string', '') }}",
+            "fecha_hasta": "={{ $fromAI('fecha_hasta', 'Fecha final en formato YYYY-MM-DD o vacio para 7 dias', 'string', '') }}",
+            "sede_codigo": "={{ $fromAI('sede_codigo', 'Codigo de sede: consultorio_1, consultorio_2 o vacio para consultar ambas', 'string', '') }}",
+            "franja": "={{ $fromAI('franja', 'Franja horaria: manana, tarde o todas', 'string', 'todas') }}",
+            "duracion_min": "={{ $fromAI('duracion_min', 'Duracion en minutos del servicio (ej. 30, 45, 60)', 'string', '30') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "fecha_desde",
+              "displayName": "fecha_desde",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "fecha_hasta",
+              "displayName": "fecha_hasta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "sede_codigo",
+              "displayName": "sede_codigo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "franja",
+              "displayName": "franja",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "duracion_min",
+              "displayName": "duracion_min",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "id": "c1b2c3d4-1111-4000-8000-000000000006",
+      "name": "consultar_agenda",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        280,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "name": "gestionar_cita",
+        "description": "Lista citas activas o agenda, reprograma o cancela una cita sincronizando PostgreSQL y Google Calendar en vivo. Para agendar requiere sede_codigo, fecha_inicio_iso (tomada de consultar_agenda), nombre_paciente y telefono_contacto.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "accion": "={{ $fromAI('accion', 'Accion a realizar: listar, agendar, reprogramar o cancelar', 'string') }}",
+            "session_id": "={{ $('When chat message received').item.json.sessionId }}",
+            "nombre_paciente": "={{ $fromAI('nombre_paciente', 'Nombre completo del paciente (requerido al agendar)', 'string', '') }}",
+            "telefono_contacto": "={{ $fromAI('telefono_contacto', 'Telefono de contacto del paciente', 'string', '') }}",
+            "sede_codigo": "={{ $fromAI('sede_codigo', 'Codigo de sede: consultorio_1 o consultorio_2', 'string', '') }}",
+            "servicio_codigo": "={{ $fromAI('servicio_codigo', 'Codigo del servicio (evaluacion, limpieza, blanqueamiento, resina, ortodoncia, endodoncia, urgencia)', 'string', 'evaluacion') }}",
+            "fecha_inicio_iso": "={{ $fromAI('fecha_inicio_iso', 'Fecha y hora exacta de inicio tomada de consultar_agenda en formato ISO (ej. 2026-12-24T17:00:00-05:00)', 'string', '') }}",
+            "motivo": "={{ $fromAI('motivo', 'Motivo breve de la consulta', 'string', '') }}",
+            "cita_id": "={{ $fromAI('cita_id', 'UUID de la cita al reprogramar o cancelar (opcional si se obtuvo con listar)', 'string', '') }}",
+            "motivo_cancelacion": "={{ $fromAI('motivo_cancelacion', 'Motivo de cancelacion si la accion es cancelar', 'string', '') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "accion",
+              "displayName": "accion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "session_id",
+              "displayName": "session_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "nombre_paciente",
+              "displayName": "nombre_paciente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "telefono_contacto",
+              "displayName": "telefono_contacto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "sede_codigo",
+              "displayName": "sede_codigo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "servicio_codigo",
+              "displayName": "servicio_codigo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "fecha_inicio_iso",
+              "displayName": "fecha_inicio_iso",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "cita_id",
+              "displayName": "cita_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "motivo_cancelacion",
+              "displayName": "motivo_cancelacion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "id": "c1b2c3d4-1111-4000-8000-000000000007",
+      "name": "gestionar_cita",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Registra una emergencia dental, genera el resumen listo para actuar dirigido al Dr. Carlos Mendoza y pausa automáticamente el bot para que el especialista tome el caso.",
+        "operation": "executeQuery",
+        "query": "SELECT fn_derivar_emergencia($1, $2, $3, $4, $5, $6, $7) AS resultado;",
+        "options": {
+          "queryReplacement": "={{ [$('When chat message received').item.json.sessionId, $fromAI('nombre_paciente', 'Nombre del paciente si lo indico', 'string', ''), $fromAI('telefono_contacto', 'Telefono de contacto del paciente', 'string', ''), $fromAI('motivo', 'Motivo principal de la urgencia dental', 'string'), $fromAI('resumen_para_doctor', 'Resumen estructurado y accionable para el doctor con sintomas, duracion, sede y contacto', 'string'), $fromAI('nivel_urgencia', 'Nivel de urgencia: alta o media', 'string', 'alta'), $fromAI('sede_codigo', 'Codigo de sede preferida si la menciono (consultorio_1 o consultorio_2) o vacio', 'string', '')] }}"
+        }
+      },
+      "id": "c1b2c3d4-1111-4000-8000-000000000008",
+      "name": "derivar_emergencia",
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.9,
+      "position": [
+        640,
+        240
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Agente Dental IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Flash": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agente Dental IA",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Memoria Postgres": {
+      "ai_memory": [
+        [
+          {
+            "node": "Agente Dental IA",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "consultar_catalogo": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente Dental IA",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "consultar_agenda": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente Dental IA",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "gestionar_cita": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente Dental IA",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "derivar_emergencia": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente Dental IA",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Guayaquil"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
